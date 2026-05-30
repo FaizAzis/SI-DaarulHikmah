@@ -2,54 +2,118 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use App\Models\Santri;
+use App\Models\Tahfidz;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
 
 class InsightController extends Controller
 {
     public function index()
     {
-        // Eager loading tahfidzs untuk menghindari N+1 query
-        $santris = Santri::with('tahfidzs')->get();
-        $insightData = [];
+        // 1. Batasi penarikan data historis 30 hari terakhir (Sesuai Batasan Masalah)
+        $periodeEvaluasi = Carbon::now()->subDays(30);
 
-        foreach ($santris as $s) {
-            // Frekuensi setoran bulan ini
-            $currentMonthCount = $s->tahfidzs()->whereMonth('created_at', now()->month)->count();
+        // 2. Agregasi Data Mentah ke Fitur Numerik Klastering
+        $metrikSantri = Tahfidz::select('santris_id',
+                DB::raw('COUNT(id) as frekuensi_setoran'),
+                // Rumus matematika hitung volume ayat kumulatif
+                DB::raw('SUM(ayat_akhir - ayat_mulai + 1) as total_volume_ayat'),
+                // Konversi predikat huruf ke bobot angka untuk dicari rata-ratanya
+                DB::raw("AVG(CASE
+                    WHEN predikat = 'A' THEN 4
+                    WHEN predikat = 'B' THEN 3
+                    WHEN predikat = 'C' THEN 2
+                    WHEN predikat = 'D' THEN 1
+                    ELSE 0 END) as rata_rata_skor")
+            )
+            ->where('tanggal', '>=', $periodeEvaluasi)
+            ->groupBy('santris_id')
+            ->get()
+            ->keyBy('santris_id');
 
-            // Rata-rata frekuensi historis (bulan-bulan sebelumnya)
-            $avgHistoryCount = $s->tahfidzs()
-                                 ->whereMonth('created_at', '!=', now()->month)
-                                 ->count() / max(1, $s->tahfidzs()->selectRaw('DISTINCT MONTH(created_at)')->count());
+        // 3. Ambil semua data master santri aktif
+        $daftarSantri = Santri::where('statusSantri', 'aktif')->get();
 
-            // Penentuan Status Klasifikasi
-            if ($currentMonthCount < ($avgHistoryCount * 0.4)) {
-                $status = 'Critical';
-                $recommendation = 'Jadwalkan pertemuan mendalam dengan wali santri.';
-            } elseif ($currentMonthCount < ($avgHistoryCount * 0.75)) {
-                $status = 'Warning';
-                $recommendation = 'Guru pendamping perlu memberikan motivasi ekstra.';
-            } else {
-                $status = 'On Track';
-                $recommendation = 'Pertahankan ritme setoran saat ini.';
+        $kelompokKritis = [];
+        $kelompokAman = [];
+
+        foreach ($daftarSantri as $santri) {
+            $id = $santri->id;
+
+            // Kondisi jika santri sama sekali tidak menyetor dalam 30 hari
+            if (!isset($metrikSantri[$id])) {
+                $santri->frekuensi = 0;
+                $santri->total_ayat = 0;
+                $santri->skor_nilai = 0;
+                $santri->kesimpulan_masalah = 'Absen sepenuhnya dari setoran (Tidak Aktif).';
+                $kelompokKritis[] = $santri;
+                continue;
             }
 
-            $insightData[] = [
-                'nama' => $s->namaLengkap,
-                'kelas' => $s->kelas,
-                'current_freq' => $currentMonthCount,
-                'avg_freq' => round($avgHistoryCount, 1),
-                'status' => $status,
-                'recommendation' => $recommendation
-            ];
+            $dataLog = $metrikSantri[$id];
+            $santri->frekuensi = $dataLog->frekuensi_setoran;
+            $santri->total_ayat = $dataLog->total_volume_ayat;
+            $santri->skor_nilai = round($dataLog->rata_rata_skor, 2);
+
+            // LOGIKA EKSPLISIT THRESHOLD (Threshold Classifier)
+            // Kritis jika: Frekuensi < 6 kali sebulan ATAU rata-rata nilai di bawah B (skor < 2.5)
+            if ($santri->frekuensi < 6 || $santri->skor_nilai < 2.5) {
+                $santri->kesimpulan_masalah = $santri->frekuensi < 6
+                    ? 'Intensitas setoran sangat rendah (Jarang hadir).'
+                    : 'Kualitas kelancaran hafalan lemah (Dominan C/D).';
+                $kelompokKritis[] = $santri;
+            } else {
+                $kelompokAman[] = $santri;
+            }
         }
 
-        // Menghitung ringkasan untuk card
-        $countOnTrack = collect($insightData)->where('status', 'On Track')->count();
-        $countWarning = collect($insightData)->where('status', 'Warning')->count();
-        $countCritical = collect($insightData)->where('status', 'Critical')->count();
+        // Kalkulasi persentase rasio untuk widget ringkasan atas
+        $totalSantriAktif = count($daftarSantri);
+        $rasioKritis = $totalSantriAktif > 0 ? round((count($kelompokKritis) / $totalSantriAktif) * 100) : 0;
 
-        return view('admin.SmartInsight.index', compact('insightData', 'countOnTrack', 'countWarning', 'countCritical'));
+        // =========================================================================
+        // TAMBAHAN BARU: KALKULASI DATA WIDGET STATISTIK PONDOK (MACRO METRICS)
+        // =========================================================================
+        $totalSetoranKolektif = 0;
+        $totalAyatKolektif = 0;
+        $totalSkorKolektif = 0;
+        $jumlahSantriAktifSetor = count($metrikSantri); // Hanya santri yang memiliki riwayat setoran 30 hari terakhir
+
+        foreach ($metrikSantri as $metrik) {
+            $totalSetoranKolektif += $metrik->frekuensi_setoran;
+            $totalAyatKolektif += $metrik->total_volume_ayat;
+            $totalSkorKolektif += $metrik->rata_rata_skor;
+        }
+
+        // Hitung nilai rata-rata makro (mengantisipasi pembagian dengan nol menggunakan ternary)
+        $rataFrekuensiPondok = $jumlahSantriAktifSetor > 0 ? round($totalSetoranKolektif / $jumlahSantriAktifSetor, 1) : 0;
+        $rataAyatPondok      = $jumlahSantriAktifSetor > 0 ? round($totalAyatKolektif / $jumlahSantriAktifSetor) : 0;
+        $rataSkorPondok      = $jumlahSantriAktifSetor > 0 ? round($totalSkorKolektif / $jumlahSantriAktifSetor, 2) : 0;
+
+        // Pemetaan kembali skor angka kumulatif ke dalam Predikat Huruf untuk visualisasi Widget
+        $predikatPondok = 'D';
+        if ($rataSkorPondok >= 3.5) {
+            $predikatPondok = 'A';
+        } elseif ($rataSkorPondok >= 2.8) {
+            $predikatPondok = 'B';
+        } elseif ($rataSkorPondok >= 1.8) {
+            $predikatPondok = 'C';
+        }
+
+        // Kembalikan view beserta semua variabel penunjang widget
+        return view('admin.SmartInsight.index', [
+            'santri_kritis'   => $kelompokKritis,
+            'santri_aman'     => $kelompokAman,
+            'total_aktif'     => $totalSantriAktif,
+            'rasio_kritis'    => $rasioKritis,
+
+            // Variabel baru penyuplai widget statistik
+            'total_ayat_all'  => $totalAyatKolektif,
+            'rata_frekuensi'  => $rataFrekuensiPondok,
+            'rata_ayat'       => $rataAyatPondok,
+            'rata_skor_huruf' => $predikatPondok
+        ]);
     }
 }

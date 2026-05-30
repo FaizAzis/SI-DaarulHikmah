@@ -100,7 +100,7 @@
 
 
         <!-- MENU -->
-        <div class="bg-white rounded-2xl shadow-sm divide-y">
+        {{-- <div class="bg-white rounded-2xl shadow-sm divide-y">
 
             <a href="{{ route('profile.edit') }}"
                class="flex items-center gap-4 px-4 py-4">
@@ -122,7 +122,7 @@
                 <span class="text-xs text-slate-400">ID</span>
             </div>
 
-        </div>
+        </div> --}}
 
 
         <!-- LOGOUT -->

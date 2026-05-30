@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\InsightController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\AccountManagerController;
+use App\Http\Controllers\WalisantriController;
+use App\Models\Tahfidz;
 
 // 1. RUTE PUBLIK
 Route::get('/', function () {
@@ -59,24 +61,23 @@ Route::middleware(['auth', 'role:admin|staff'])->prefix('admin')->name('admin.')
     Route::post('/tahfidz', [TahfidzController::class, 'store'])->name('tahfidz.store');
     Route::get('/tahfidz/riwayat', [TahfidzController::class, 'index'])->name('tahfidz.riwayat');
     Route::delete('/riwayat/{id}', [TahfidzController::class, 'destroy'])->name('riwayat.destroy');
+    Route::post('/tahfidz/import', [TahfidzController::class, 'importCsv'])->name('tahfidz.import');
 });
 
 
 // 4. KELOMPOK RUTE GUEST / WALI SANTRI (MOBILE DASHBOARD)
 Route::middleware(['auth', 'role:guest'])->prefix('user')->name('user.')->group(function () {
 
-    // Dashboard Mobile
-    Route::get('/dashboard', function () {
-        return view('user.dashboard');
-    })->name('dashboard');
+    // PROSES PERBAIKAN: Hubungkan ke WalisantriController@index agar data $santri terhitung dan terkirim
+    Route::get('/dashboard', [WalisantriController::class, 'index'])->name('dashboard');
 
     // Profil Mobile
     Route::get('/profile', function () {
-        return view('user.profile');
+        return view('user.profile'); // Sesuaikan ke view profile milikmu
     })->name('profile');
 
-    // PERBAIKAN: Ubah 'tahfidz.index' menjadi 'tahfidz' (atau nama fungsi lain tanpa titik)
-    Route::get('/tahfidz-santri', [UserController::class, 'tahfidz'])->name('tahfidz.index');
+    // Riwayat Detail Tahfidz (Jika dibutuhkan halaman terpisah di luar dashboard)
+    Route::get('/tahfidz-santri', [WalisantriController::class, 'tahfidz'])->name('tahfidz.index');
 });
 
 // 5. RUTE PROFIL DEFAULT (PENGATURAN AKUN)

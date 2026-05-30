@@ -7,7 +7,7 @@
     <title>@yield('title', 'Portal Resmi Pondok Pesantren')</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="`">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -82,6 +82,12 @@
                         Santri</a>
                 </li>
 
+                <li>
+                    <a href="{{ route('admin.tahfidz.riwayat') }}"
+                        class="hover:text-yellow-400 transition {{ request()->routeIs('admin.tahfidz.riwayat') ? 'text-yellow-400' : '' }}">Riwayat
+                        Hafalan</a>
+                </li>
+
                 @role('admin')
                     <li>
                         <a href="{{ route('admin.accounts.index') }}"
@@ -91,15 +97,10 @@
                     </li>
                 @endrole
 
-                <li>
-                    <a href="{{ route('admin.tahfidz.riwayat') }}"
-                        class="hover:text-yellow-400 transition {{ request()->routeIs('admin.tahfidz.riwayat') ? 'text-yellow-400' : '' }}">Riwayat
-                        Hafalan</a>
-                </li>
 
-                <li>
+                {{-- <li>
                     <a href="#" class="hover:text-yellow-400 transition">Kedisiplinan</a>
-                </li>
+                </li> --}}
 
                 <li>
                     <a href="{{ route('admin.SmartInsight.index') }}"
